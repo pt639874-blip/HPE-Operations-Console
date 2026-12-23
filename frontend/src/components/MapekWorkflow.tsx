@@ -1,5 +1,11 @@
+
 import { useState } from "react";
-import { DEMO_ACTIONS, DEMO_DECISIONS, DEMO_DRIVES, DEMO_METADATA } from "../fixtures/demoData";
+import {
+  DEMO_ACTIONS,
+  DEMO_DECISIONS,
+  DEMO_DRIVES,
+  DEMO_METADATA,
+} from "../fixtures/demoData";
 import { StatusBadge } from "./StatusBadge";
 
 interface WorkflowStage {
@@ -29,29 +35,45 @@ export function MapekWorkflow({
   executedCount,
   warnThreshold = DEMO_METADATA.actionThresholds.warn,
 }: MapekWorkflowProps) {
-  const resolvedDriveCount = driveCount ?? (mode === "demo_fixture" ? DEMO_DRIVES.length : 0);
+  const resolvedDriveCount =
+    driveCount ?? (mode === "demo_fixture" ? DEMO_DRIVES.length : 0);
+
   const resolvedFlagged =
     flaggedCount ??
     (mode === "demo_fixture"
       ? DEMO_DRIVES.filter((d) => d.p_fail >= warnThreshold).length
       : 0);
+
   const resolvedPending =
     pendingCount ??
-    (mode === "demo_fixture" ? DEMO_ACTIONS.filter((a) => a.status === "pending").length : 0);
+    (mode === "demo_fixture"
+      ? DEMO_ACTIONS.filter((a) => a.status === "pending").length
+      : 0);
+
   const resolvedExecuted =
     executedCount ??
-    (mode === "demo_fixture" ? DEMO_DECISIONS.filter((d) => d.execution_result?.success).length : 0);
+    (mode === "demo_fixture"
+      ? DEMO_DECISIONS.filter((d) => d.execution_result?.success).length
+      : 0);
+
+  const monitorSummary =
+    mode === "live_api" && driveCount == null
+      ? "No fleet snapshot reported"
+      : `${resolvedDriveCount} reported drives`;
 
   const stages: WorkflowStage[] = [
     {
       id: "monitor",
       step: "01 · MONITOR",
       name: "Fleet Telemetry",
-      summary: `${resolvedDriveCount} reported drives`,
+      summary: monitorSummary,
       detail:
         "Ingests fleet snapshot (`fleet_state_provider`) into lean LangGraph AgentState references.",
       moduleRef: "src/agent/nodes.py :: make_monitor_node",
-      metric: mode === "demo_fixture" ? "Demo fixture" : "GET /api/v1/fleet/state",
+      metric:
+        mode === "demo_fixture"
+          ? "Demo fixture"
+          : "GET /api/v1/fleet/state",
     },
     {
       id: "analyze",
@@ -110,14 +132,20 @@ export function MapekWorkflow({
 
   return (
     <div>
-      <div className="mapek-flow" role="tablist" aria-label="MAPE-K Pipeline Stages">
+      <div
+        className="mapek-flow"
+        role="tablist"
+        aria-label="MAPE-K Pipeline Stages"
+      >
         {stages.map((stage) => (
           <button
             key={stage.id}
             type="button"
             role="tab"
             aria-selected={stage.id === selected.id}
-            className={`mapek-stage ${stage.id === selected.id ? "selected" : ""}`}
+            className={`mapek-stage ${
+              stage.id === selected.id ? "selected" : ""
+            }`}
             onClick={() => setSelectedId(stage.id)}
           >
             <div className="mapek-step-num">{stage.step}</div>
@@ -129,13 +157,32 @@ export function MapekWorkflow({
 
       <div className="mapek-detail-box">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              marginBottom: 4,
+            }}
+          >
             <strong style={{ fontSize: 13.5 }}>{selected.name}</strong>
             <StatusBadge tone="hpe" label={selected.metric} />
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{selected.detail}</div>
+
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--text-secondary)",
+            }}
+          >
+            {selected.detail}
+          </div>
         </div>
-        <div className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+
+        <div
+          className="mono"
+          style={{ fontSize: 11.5, color: "var(--text-muted)" }}
+        >
           {selected.moduleRef}
         </div>
       </div>

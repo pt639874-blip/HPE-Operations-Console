@@ -1,3 +1,4 @@
+
 import { AlertTriangle, CheckCircle2, HardDrive, Play, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -6,7 +7,12 @@ import { DataModeStatusBanner } from "../components/DataModeStatusBanner";
 import { MapekWorkflow } from "../components/MapekWorkflow";
 import { MetricCard } from "../components/MetricCard";
 import { StateBanner } from "../components/StateBanner";
-import { actionStatusBadge, driveStateBadge, StatusBadge, tierBadge } from "../components/StatusBadge";
+import {
+  actionStatusBadge,
+  driveStateBadge,
+  StatusBadge,
+  tierBadge,
+} from "../components/StatusBadge";
 import { useDataMode } from "../context/DataModeContext";
 import {
   DEMO_ACTIONS,
@@ -17,9 +23,17 @@ import {
 import { ApiError } from "../services/api";
 
 export function OperationsPage() {
-  const { mode, liveSnapshot, apiReachable, cycleRunning, runAgentCycle, lastFetchedAt } =
-    useDataMode();
+  const {
+    mode,
+    liveSnapshot,
+    apiReachable,
+    cycleRunning,
+    runAgentCycle,
+    lastFetchedAt,
+  } = useDataMode();
+
   const [threadId, setThreadId] = useState("default-fleet");
+
   const [cycleNotice, setCycleNotice] = useState<{
     kind: "success" | "error";
     title: string;
@@ -28,8 +42,10 @@ export function OperationsPage() {
 
   const handleRunCycle = async () => {
     setCycleNotice(null);
+
     try {
       const outcome = await runAgentCycle(threadId);
+
       setCycleNotice({
         kind: "success",
         title: `Cycle Completed (${outcome.status})`,
@@ -45,6 +61,7 @@ export function OperationsPage() {
           : err instanceof Error
             ? err.message
             : "Cycle execution failed.";
+
       setCycleNotice({
         kind: "error",
         title: "Run Cycle Failed",
@@ -54,19 +71,35 @@ export function OperationsPage() {
   };
 
   if (mode === "demo_fixture") {
-    const totalSiteDrives = DEMO_SITES.reduce((acc, dc) => acc + dc.total_drives, 0);
+    const totalSiteDrives = DEMO_SITES.reduce(
+      (acc, dc) => acc + dc.total_drives,
+      0
+    );
+
     const atRiskDrives = DEMO_DRIVES.filter(
       (d) => d.p_fail >= DEMO_METADATA.actionThresholds.warn
     );
-    const pendingReviews = DEMO_ACTIONS.filter((a) => a.status === "pending");
-    const failedDrives = DEMO_DRIVES.filter((d) => d.state === "FAILED").length;
-    const topRiskDrives = [...DEMO_DRIVES].sort((a, b) => b.p_fail - a.p_fail).slice(0, 6);
+
+    const pendingReviews = DEMO_ACTIONS.filter(
+      (a) => a.status === "pending"
+    );
+
+    const failedDrives = DEMO_DRIVES.filter(
+      (d) => d.state === "FAILED"
+    ).length;
+
+    const topRiskDrives = [...DEMO_DRIVES]
+      .sort((a, b) => b.p_fail - a.p_fail)
+      .slice(0, 6);
 
     return (
       <>
         <DataModeStatusBanner />
 
-        <section className="grid-4" aria-label="Fleet Health Summary (Demo)">
+        <section
+          className="grid-4"
+          aria-label="Fleet Health Summary (Demo)"
+        >
           <MetricCard
             label="Modeled Site Capacity (Demo)"
             value={totalSiteDrives.toLocaleString()}
@@ -74,6 +107,7 @@ export function OperationsPage() {
             icon={<HardDrive size={16} color="#01a982" />}
             accent="hpe"
           />
+
           <MetricCard
             label="Drives Above Watch Line"
             value={atRiskDrives.length}
@@ -81,6 +115,7 @@ export function OperationsPage() {
             icon={<AlertTriangle size={16} color="#d28e05" />}
             accent="warning"
           />
+
           <MetricCard
             label="Pending Human Approvals"
             value={pendingReviews.length}
@@ -88,6 +123,7 @@ export function OperationsPage() {
             icon={<ShieldAlert size={16} color="#9887ef" />}
             accent={pendingReviews.length > 0 ? "critical" : "default"}
           />
+
           <MetricCard
             label="Guardrail Drain Budget (Demo)"
             value={`${DEMO_METADATA.guardrailLimits.activeDrains} / ${DEMO_METADATA.guardrailLimits.maxConcurrentDrains}`}
@@ -99,10 +135,15 @@ export function OperationsPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">MAPE-K Autonomous Loop & Guardrail Pipeline</h2>
-              <p className="panel-subtitle">Demo fixture counts across the 6 pipeline stages.</p>
+              <h2 className="panel-title">
+                MAPE-K Autonomous Loop & Guardrail Pipeline
+              </h2>
+              <p className="panel-subtitle">
+                Demo fixture counts across the 6 pipeline stages.
+              </p>
             </div>
           </div>
+
           <MapekWorkflow mode="demo_fixture" />
         </section>
 
@@ -110,13 +151,19 @@ export function OperationsPage() {
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Highest-Risk Sample Drives (Demo)</h2>
-                <p className="panel-subtitle">Sorted by 30-day predicted failure probability.</p>
+                <h2 className="panel-title">
+                  Highest-Risk Sample Drives (Demo)
+                </h2>
+                <p className="panel-subtitle">
+                  Sorted by 30-day predicted failure probability.
+                </p>
               </div>
+
               <Link to="/drive-logs" className="btn-link">
                 View all Drive Logs →
               </Link>
             </div>
+
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
@@ -129,6 +176,7 @@ export function OperationsPage() {
                     <th>Confidence</th>
                   </tr>
                 </thead>
+
                 <tbody>
                   {topRiskDrives.map((drive) => (
                     <tr key={drive.drive_id}>
@@ -140,13 +188,23 @@ export function OperationsPage() {
                           {drive.drive_id}
                         </Link>
                       </td>
-                      <td className="mono" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+
+                      <td
+                        className="mono"
+                        style={{
+                          fontSize: 12,
+                          color: "var(--text-secondary)",
+                        }}
+                      >
                         {drive.node_id}
                       </td>
+
                       <td>{driveStateBadge(drive.state)}</td>
                       <td className="mono">{drive.p_fail.toFixed(3)}</td>
                       <td>{tierBadge(drive.recommended_tier)}</td>
-                      <td className="mono">{drive.feature_confidence.toFixed(2)}</td>
+                      <td className="mono">
+                        {drive.feature_confidence.toFixed(2)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -157,10 +215,15 @@ export function OperationsPage() {
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Risk Tier Distribution (Demo)</h2>
-                <p className="panel-subtitle">Reference cutoffs from chronological 30-day model.</p>
+                <h2 className="panel-title">
+                  Risk Tier Distribution (Demo)
+                </h2>
+                <p className="panel-subtitle">
+                  Reference cutoffs from chronological 30-day model.
+                </p>
               </div>
             </div>
+
             <RiskDistributionChart drives={DEMO_DRIVES} />
           </div>
         </section>
@@ -169,14 +232,44 @@ export function OperationsPage() {
   }
 
   // Live API mode
-  const liveDrives = liveSnapshot?.fleetState?.drives ?? liveSnapshot?.predictions ?? [];
+  const liveDrives =
+    liveSnapshot?.fleetState?.drives ??
+    liveSnapshot?.predictions ??
+    [];
+
   const pendingActions = liveSnapshot?.pendingActions ?? [];
   const decisions = liveSnapshot?.decisions ?? [];
   const violations = liveSnapshot?.guardrailViolations ?? [];
+
   const atRiskLive = liveDrives.filter(
-    (d) => typeof d.p_fail === "number" && d.p_fail >= DEMO_METADATA.actionThresholds.warn
+    (d) =>
+      typeof d.p_fail === "number" &&
+      d.p_fail >= DEMO_METADATA.actionThresholds.warn
   );
-  const executedLive = decisions.filter((d) => d.execution_result?.success).length;
+
+  // Persisted prediction responses contain aggregate counts for the full
+  // dataset, while the returned prediction rows are only a limited subset.
+  // When a fleet snapshot exists, calculate from its actual reported drives.
+  const persistedRiskCounts =
+    !liveSnapshot?.fleetState ? liveSnapshot?.riskCounts : null;
+
+  const elevatedRiskCount = persistedRiskCounts
+    ? persistedRiskCounts.drain +
+      persistedRiskCounts.migrate +
+      persistedRiskCounts.cordon +
+      persistedRiskCounts.warn
+    : atRiskLive.length;
+
+  const elevatedRiskValue =
+    !liveSnapshot?.fleetState && liveSnapshot?.riskCounts
+      ? elevatedRiskCount
+      : liveDrives.length
+        ? atRiskLive.length
+        : "—";
+
+  const executedLive = decisions.filter(
+    (d) => d.execution_result?.success
+  ).length;
 
   return (
     <>
@@ -188,32 +281,42 @@ export function OperationsPage() {
           title={cycleNotice.title}
           description={cycleNotice.detail}
           action={
-            <button type="button" className="btn" onClick={() => setCycleNotice(null)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setCycleNotice(null)}
+            >
               Dismiss
             </button>
           }
         />
       ) : null}
 
-      <section className="grid-4" aria-label="Live Backend Health Summary">
+      <section
+        className="grid-4"
+        aria-label="Live Backend Health Summary"
+      >
         <MetricCard
           label="Reported Fleet Drives"
           value={liveSnapshot?.fleetState ? liveDrives.length : "—"}
           hint={
             liveSnapshot?.fleetState
               ? `Snapshot ${liveSnapshot.fleetState.fleet_snapshot_id}`
-              : liveSnapshot?.fleetNotReportedReason ?? "Awaiting first agent cycle"
+              : liveSnapshot?.fleetNotReportedReason ??
+                "Awaiting first agent cycle"
           }
           icon={<HardDrive size={16} color="#01a982" />}
           accent="hpe"
         />
+
         <MetricCard
           label="Elevated Risk (>= 0.53)"
-          value={liveDrives.length ? atRiskLive.length : "—"}
-          hint="Drives above reference warn cutoff in latest cycle"
+          value={elevatedRiskValue}
+          hint="Model scores at or above the reference warn cutoff"
           icon={<AlertTriangle size={16} color="#d28e05" />}
-          accent={atRiskLive.length > 0 ? "warning" : "default"}
+          accent={elevatedRiskCount > 0 ? "warning" : "default"}
         />
+
         <MetricCard
           label="Pending Human Approvals"
           value={pendingActions.length}
@@ -221,6 +324,7 @@ export function OperationsPage() {
           icon={<ShieldAlert size={16} color="#9887ef" />}
           accent={pendingActions.length > 0 ? "critical" : "default"}
         />
+
         <MetricCard
           label="Audited Decisions"
           value={decisions.length}
@@ -232,10 +336,13 @@ export function OperationsPage() {
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Manual Agent Cycle Control (`POST /api/v1/agent/run-cycle`)</h2>
+            <h2 className="panel-title">
+              Manual Agent Cycle Control (`POST /api/v1/agent/run-cycle`)
+            </h2>
+
             <p className="panel-subtitle">
-              Never triggered automatically. Click below to run one deliberate MAPE-K cycle on the
-              backend orchestrator.
+              Never triggered automatically. Click below to run one deliberate
+              MAPE-K cycle on the backend orchestrator.
             </p>
           </div>
 
@@ -250,6 +357,7 @@ export function OperationsPage() {
               aria-label="LangGraph thread ID"
               disabled={!apiReachable || cycleRunning}
             />
+
             <button
               type="button"
               className="btn btn-primary"
@@ -264,8 +372,10 @@ export function OperationsPage() {
 
         <MapekWorkflow
           mode="live_api"
-          driveCount={liveDrives.length}
-          flaggedCount={atRiskLive.length}
+          driveCount={
+            liveSnapshot?.fleetState ? liveDrives.length : undefined
+          }
+          flaggedCount={elevatedRiskCount}
           pendingCount={pendingActions.length}
           executedCount={executedLive}
         />
@@ -275,115 +385,206 @@ export function OperationsPage() {
         <div className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Latest Fleet Predictions (`/api/v1/fleet/state`)</h2>
+              <h2 className="panel-title">
+                Latest Predictions
+                {liveSnapshot?.fleetState
+                  ? " (Reported Fleet Snapshot)"
+                  : " (Persisted Predictions)"}
+              </h2>
+
               <p className="panel-subtitle">
                 {lastFetchedAt
                   ? `Last synced ${lastFetchedAt.replace("T", " ").slice(0, 19)}Z`
                   : "Waiting for backend response"}
               </p>
             </div>
+
             <Link to="/drive-logs" className="btn-link">
               Open Drive Logs →
             </Link>
           </div>
 
-          {!liveSnapshot?.fleetState ? (
+          {!liveSnapshot?.fleetState && liveDrives.length === 0 ? (
             <StateBanner
               variant="empty"
-              title="No fleet state reported yet"
+              title="No fleet state or predictions available"
               description={
                 liveSnapshot?.fleetNotReportedReason ??
-                "The FastAPI store holds no fleet state until an agent cycle runs. Use 'Run Agent Cycle' above when ready."
+                "No fleet snapshot has been reported and no persisted prediction records are available. Use 'Run Agent Cycle' only when you are ready to execute one."
               }
             />
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Drive ID</th>
-                    <th>p_fail</th>
-                    <th>Confidence</th>
-                    <th>Maturity</th>
-                    <th>Telemetry</th>
-                    <th>State (if reported)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...liveDrives]
-                    .sort((a, b) => Number(b.p_fail ?? 0) - Number(a.p_fail ?? 0))
-                    .map((d) => (
-                      <tr key={d.drive_id}>
-                        <td className="mono">
-                          <Link
-                            to={`/drives/${encodeURIComponent(d.drive_id)}`}
-                            className="btn-link"
+            <>
+              {!liveSnapshot?.fleetState ? (
+                <StateBanner
+                  variant="empty"
+                  title="Showing persisted predictions"
+                  description="No fleet snapshot has been reported in this backend session. The table below uses persisted prediction records; these do not establish a reported fleet topology or current hardware state."
+                />
+              ) : null}
+
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Drive ID</th>
+                      <th>p_fail</th>
+                      <th>Confidence</th>
+                      <th>Maturity</th>
+                      <th>Telemetry</th>
+                      <th>State (if reported)</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {[...liveDrives]
+                      .sort(
+                        (a, b) =>
+                          Number(b.p_fail ?? 0) -
+                          Number(a.p_fail ?? 0)
+                      )
+                      .map((d) => (
+                        <tr key={d.drive_id}>
+                          <td className="mono">
+                            <Link
+                              to={`/drives/${encodeURIComponent(d.drive_id)}`}
+                              className="btn-link"
+                            >
+                              {d.drive_id}
+                            </Link>
+                          </td>
+
+                          <td
+                            className="mono"
+                            style={{ fontWeight: 600 }}
                           >
-                            {d.drive_id}
-                          </Link>
-                        </td>
-                        <td className="mono" style={{ fontWeight: 600 }}>
-                          {typeof d.p_fail === "number" ? d.p_fail.toFixed(3) : "—"}
-                        </td>
-                        <td className="mono">
-                          {typeof d.feature_confidence === "number"
-                            ? d.feature_confidence.toFixed(2)
-                            : "—"}
-                        </td>
-                        <td>
-                          <StatusBadge
-                            tone="muted"
-                            label={String(d.feature_maturity ?? "UNKNOWN")}
-                          />
-                        </td>
-                        <td>
-                          {d.stale_telemetry ? (
-                            <StatusBadge tone="watch" label="Stale" />
-                          ) : (
-                            <StatusBadge tone="hpe" label="Fresh" />
-                          )}
-                        </td>
-                        <td>{d.state ? driveStateBadge(d.state) : <span style={{ color: "var(--text-muted)" }}>—</span>}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
+                            {typeof d.p_fail === "number"
+                              ? d.p_fail.toFixed(3)
+                              : "—"}
+                          </td>
+
+                          <td className="mono">
+                            {typeof d.feature_confidence === "number"
+                              ? d.feature_confidence.toFixed(2)
+                              : "—"}
+                          </td>
+
+                          <td>
+                            <StatusBadge
+                              tone="muted"
+                              label={String(d.feature_maturity ?? "UNKNOWN")}
+                            />
+                          </td>
+
+                          <td>
+                            {d.stale_telemetry ? (
+                              <StatusBadge tone="watch" label="Stale" />
+                            ) : (
+                              <StatusBadge tone="hpe" label="Fresh" />
+                            )}
+                          </td>
+
+                          <td>
+                            {d.state ? (
+                              driveStateBadge(d.state)
+                            ) : (
+                              <span
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                —
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+          }}
+        >
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Risk Distribution (Live Cycle)</h2>
-                <p className="panel-subtitle">Computed from `/api/v1/predictions/latest`.</p>
+                <h2 className="panel-title">
+                  {liveSnapshot?.fleetState
+                    ? "Risk Distribution (Reported Fleet Snapshot)"
+                    : "Risk Distribution (Persisted Predictions)"}
+                </h2>
+
+                <p className="panel-subtitle">
+                  {liveSnapshot?.fleetState
+                    ? "Calculated from drives in the reported fleet snapshot."
+                    : `Aggregated across ${
+                        liveSnapshot?.predictionTotalCount?.toLocaleString() ??
+                        "available"
+                      } persisted prediction records; the table shows the highest-risk subset.`}
+                </p>
               </div>
             </div>
-            <RiskDistributionChart drives={liveDrives} />
+
+            <RiskDistributionChart
+              drives={liveDrives}
+              riskCounts={
+                !liveSnapshot?.fleetState
+                  ? liveSnapshot?.riskCounts
+                  : undefined
+              }
+            />
           </div>
 
           <div className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Pending Approvals Summary</h2>
-                <p className="panel-subtitle">From `/api/v1/actions/pending`.</p>
+                <h2 className="panel-title">
+                  Pending Approvals Summary
+                </h2>
+
+                <p className="panel-subtitle">
+                  From `/api/v1/actions/pending`.
+                </p>
               </div>
+
               <Link to="/approvals" className="btn-link">
                 Review Queue →
               </Link>
             </div>
+
             {pendingActions.length === 0 ? (
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--text-secondary)",
+                }}
+              >
                 No actions currently awaiting human review.
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
                 {pendingActions.slice(0, 4).map((a) => (
-                  <div key={a.action_id} className="toolbar" style={{ fontSize: 12.5 }}>
+                  <div
+                    key={a.action_id}
+                    className="toolbar"
+                    style={{ fontSize: 12.5 }}
+                  >
                     <span className="mono">
                       {a.drive_id} · {a.proposed_action}
                     </span>
+
                     {actionStatusBadge(a.status)}
                   </div>
                 ))}

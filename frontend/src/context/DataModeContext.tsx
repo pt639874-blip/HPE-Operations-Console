@@ -7,7 +7,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError, consoleApi, type DataSourceMode, type LiveApiSnapshot } from "../services/api";
+import {
+  ApiError,
+  consoleApi,
+  type DataSourceMode,
+  type LiveApiSnapshot,
+} from "../services/api";
 import type {
   ActionDecisionRequest,
   ActionDecisionResponse,
@@ -51,18 +56,47 @@ export function DataModeProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [apiReachable, setApiReachable] = useState<boolean>(false);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
-  const [mutatingActionIds, setMutatingActionIds] = useState<Record<string, boolean>>({});
+  const [mutatingActionIds, setMutatingActionIds] = useState<
+    Record<string, boolean>
+  >({});
   const [cycleRunning, setCycleRunning] = useState<boolean>(false);
   const [failedResumes, setFailedResumes] = useState<FailedResumeEntry[]>([]);
 
+  /**
+   * Load core dashboard data first.
+   * Analytics loads separately so a slow Parquet query does not block the dashboard.
+   * This function does not trigger an agent cycle.
+   */
   const refreshLive = useCallback(async () => {
     setLoading(true);
     setError(null);
+
     try {
       const snapshot = await consoleApi.fetchReadOnlySnapshot();
+
+      // Publish the core dashboard data immediately.
       setLiveSnapshot(snapshot);
       setApiReachable(true);
       setLastFetchedAt(new Date().toISOString());
+
+      // Fetch expensive analytics in the background.
+      void consoleApi
+        .getFailureRateByModelFamily()
+        .then((familyRes) => {
+          setLiveSnapshot((current) =>
+            current
+              ? {
+                  ...current,
+                  horizonDays: familyRes.horizon_days ?? null,
+                  modelFamilyFailureRates:
+                    familyRes.failure_rate_by_model_family ?? [],
+                }
+              : current
+          );
+        })
+        .catch(() => {
+          // Analytics is optional; don't mark the core API offline.
+        });
     } catch (err) {
       const msg =
         err instanceof ApiError
@@ -70,6 +104,7 @@ export function DataModeProvider({ children }: { children: ReactNode }) {
             ? `API returned HTTP ${err.status}: ${err.detail}`
             : err.detail
           : "Unexpected error while querying local FastAPI backend.";
+
       setError(msg);
       setApiReachable(false);
     } finally {
@@ -88,9 +123,14 @@ export function DataModeProvider({ children }: { children: ReactNode }) {
       if (cycleRunning) {
         throw new Error("A cycle request is already in flight.");
       }
+
       setCycleRunning(true);
+
       try {
-        const res = await consoleApi.runCycle({ thread_id: threadId.trim() || "default-fleet" });
+        const res = await consoleApi.runCycle({
+          thread_id: threadId.trim() || "default-fleet",
+        });
+
         await refreshLive();
         return res;
       } finally {
@@ -107,24 +147,37 @@ export function DataModeProvider({ children }: { children: ReactNode }) {
       body: ActionDecisionRequest
     ): Promise<ActionDecisionResponse> => {
       if (mutatingActionIds[actionId]) {
-        throw new Error(`A decision request for ${actionId} is already in flight.`);
+        throw new Error(
+          `A decision request for ${actionId} is already in flight.`
+        );
       }
+
       setMutatingActionIds((prev) => ({ ...prev, [actionId]: true }));
+
       try {
         const response = approve
           ? await consoleApi.approveAction(actionId, body)
           : await consoleApi.rejectAction(actionId, body);
-        setFailedResumes((prev) => prev.filter((item) => item.actionId !== actionId));
+
+        setFailedResumes((prev) =>
+          prev.filter((item) => item.actionId !== actionId)
+        );
+
         await refreshLive();
         return response;
       } catch (err) {
         if (err instanceof ApiError && err.status === 502) {
           setFailedResumes((prev) => [
-            { actionId, error: err.detail, occurredAt: new Date().toISOString() },
+            {
+              actionId,
+              error: err.detail,
+              occurredAt: new Date().toISOString(),
+            },
             ...prev.filter((item) => item.actionId !== actionId),
           ]);
         }
-        // Refresh even after 409/502 so pending queue reflects server truth.
+
+        // Refresh after errors so the pending queue reflects server state.
         await refreshLive();
         throw err;
       } finally {
@@ -143,10 +196,16 @@ export function DataModeProvider({ children }: { children: ReactNode }) {
       if (mutatingActionIds[actionId]) {
         throw new Error(`A resume retry for ${actionId} is already in flight.`);
       }
+
       setMutatingActionIds((prev) => ({ ...prev, [actionId]: true }));
+
       try {
         const response = await consoleApi.retryResume(actionId);
-        setFailedResumes((prev) => prev.filter((item) => item.actionId !== actionId));
+
+        setFailedResumes((prev) =>
+          prev.filter((item) => item.actionId !== actionId)
+        );
+
         await refreshLive();
         return response;
       } catch (err) {
@@ -197,13 +256,19 @@ export function DataModeProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <DataModeContext.Provider value={value}>{children}</DataModeContext.Provider>;
+  return (
+    <DataModeContext.Provider value={value}>
+      {children}
+    </DataModeContext.Provider>
+  );
 }
 
 export function useDataMode(): DataModeContextValue {
   const ctx = useContext(DataModeContext);
+
   if (!ctx) {
     throw new Error("useDataMode must be used within a DataModeProvider.");
   }
+
   return ctx;
 }

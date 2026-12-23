@@ -1,3 +1,4 @@
+
 /**
  * FastAPI service client for `src/api/main.py` via Vite's `/api` proxy -> `http://127.0.0.1:8000`.
  *
@@ -22,7 +23,49 @@ import type {
 
 export type DataSourceMode = "live_api" | "demo_fixture";
 
+export interface PredictionRiskCounts {
+  drain: number;
+  migrate: number;
+  cordon: number;
+  warn: number;
+  monitor: number;
+}
+
+export interface DailyUploadRecord {
+  id: number;
+  date: string;
+  original_filename: string;
+  stored_filename: string;
+  sha256: string;
+  row_count: number;
+  file_size_bytes: number;
+  uploaded_at: string;
+  duplicate?: boolean;
+  ingestion_status?: "pending" | "ingesting" | "ingested" | "failed";
+  ingestion_error?: string | null;
+  ingested_at?: string | null;
+}
+
+export interface DailyUploadResponse {
+  message: string;
+  upload: DailyUploadRecord;
+  scoring_status: string;
+  recommendations_status: string;
+}
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+
+type FailureRateByModelFamilyResponse = {
+  horizon_days: number;
+  failure_rate_by_model_family: ModelFamilyFailureRate[];
+};
+
+// Deduplicate concurrent requests for the same analytics query.
+// The result is not cached here; subsequent refreshes can fetch fresh data.
+let inFlightFailureRateRequest: {
+  key: string;
+  promise: Promise<FailureRateByModelFamilyResponse>;
+} | null = null;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -36,8 +79,12 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit
+): Promise<T> {
   let response: Response;
+
   try {
     response = await fetch(`${API_BASE}${path}`, {
       headers: {
@@ -47,28 +94,40 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Network request failed";
-    throw new ApiError(0, `Cannot reach local FastAPI backend (${message}).`);
+    const message =
+      err instanceof Error ? err.message : "Network request failed";
+
+    throw new ApiError(
+      0,
+      `Cannot reach local FastAPI backend (${message}).`
+    );
   }
 
   if (!response.ok) {
     let detail = `HTTP ${response.status} ${response.statusText}`.trim();
+
     try {
-      const payload = (await response.json()) as { detail?: unknown };
+      const payload = (await response.json()) as {
+        detail?: unknown;
+      };
+
       if (typeof payload.detail === "string") {
         detail = payload.detail;
       } else if (Array.isArray(payload.detail)) {
         detail = payload.detail
           .map((item) =>
-            typeof item === "object" && item !== null && "msg" in item
+            typeof item === "object" &&
+            item !== null &&
+            "msg" in item
               ? String((item as { msg: unknown }).msg)
               : JSON.stringify(item)
           )
           .join("; ");
       }
     } catch {
-      // keep status text fallback
+      // Keep status text fallback.
     }
+
     throw new ApiError(response.status, detail);
   }
 
@@ -79,6 +138,8 @@ export interface LiveApiSnapshot {
   fleetState: FleetStateResponse | null;
   fleetNotReportedReason: string | null;
   predictions: LiveFleetDrive[];
+  riskCounts: PredictionRiskCounts | null;
+  predictionTotalCount: number | null;
   pendingActions: PendingAction[];
   decisions: DecisionAuditRecord[];
   trustTrend: TrustTrendPoint[];
@@ -88,20 +149,73 @@ export interface LiveApiSnapshot {
 }
 
 export const consoleApi = {
-  runCycle(body: RunCycleRequest = { thread_id: "default-fleet" }): Promise<RunCycleResponse> {
-    return requestJson<RunCycleResponse>("/api/v1/agent/run-cycle", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+  uploadDailyCsv(file: File): Promise<DailyUploadResponse> {
+    const form = new FormData();
+    form.append("file", file);
+
+    return requestJson<DailyUploadResponse>(
+      "/api/v1/uploads/daily-csv",
+      {
+        method: "POST",
+        body: form,
+        headers: {},
+      }
+    );
+  },
+
+  getUploadHistory(
+    limit = 100
+  ): Promise<{ uploads: DailyUploadRecord[] }> {
+    const boundedLimit = Math.max(
+      1,
+      Math.min(500, Math.floor(limit))
+    );
+
+    return requestJson(
+      `/api/v1/uploads/history?limit=${boundedLimit}`
+    );
+  },
+
+  ingestDailyUpload(uploadId: number): Promise<{
+    message: string;
+    upload_id: number;
+    date: string;
+    row_count: number;
+    ingestion_status: "ingested";
+    bronze_partitions: string[];
+    scoring_status: string;
+    recommendations_status: string;
+    actions_status: string;
+  }> {
+    return requestJson(
+      `/api/v1/uploads/${uploadId}/ingest`,
+      {
+        method: "POST",
+      }
+    );
+  },
+
+  runCycle(
+    body: RunCycleRequest = { thread_id: "default-fleet" }
+  ): Promise<RunCycleResponse> {
+    return requestJson<RunCycleResponse>(
+      "/api/v1/agent/run-cycle",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
   },
 
   getFleetState(): Promise<FleetStateResponse> {
-    return requestJson<FleetStateResponse>("/api/v1/fleet/state");
+    return requestJson<FleetStateResponse>(
+      "/api/v1/fleet/state"
+    );
   },
 
   /**
-   * Mirrors `src/dashboards/app.py::_get("/api/v1/fleet/state", empty_on_404=True)`:
-   * `404` means the backend is healthy and reachable, just no cycle has run yet.
+   * A 404 means no fleet state has been reported yet.
+   * This does not necessarily mean the backend is offline.
    */
   async getFleetStateOrEmpty(): Promise<{
     fleetState: FleetStateResponse | null;
@@ -109,24 +223,70 @@ export const consoleApi = {
   }> {
     try {
       const fleetState = await consoleApi.getFleetState();
-      return { fleetState, notReportedReason: null };
+
+      return {
+        fleetState,
+        notReportedReason: null,
+      };
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        return { fleetState: null, notReportedReason: err.detail };
+        return {
+          fleetState: null,
+          notReportedReason: err.detail,
+        };
       }
+
       throw err;
     }
   },
 
-  getLatestPredictions(): Promise<{ predictions: LiveFleetDrive[] }> {
-    return requestJson("/api/v1/predictions/latest");
+  /**
+   * Fetch persisted predictions and normalize nested maturity data
+   * for the frontend without modifying the source prediction records.
+   */
+  async getLatestPredictions(): Promise<{
+    predictions: LiveFleetDrive[];
+    total_count?: number;
+    returned_count?: number;
+    risk_counts?: PredictionRiskCounts;
+  }> {
+    const response = await requestJson<{
+      predictions?: Array<
+        LiveFleetDrive & {
+          feature_confidence_detail?: {
+            feature_maturity?: string | null;
+          } | null;
+        }
+      >;
+      total_count?: number;
+      returned_count?: number;
+      risk_counts?: PredictionRiskCounts;
+    }>("/api/v1/predictions/latest?persisted=true");
+
+    const predictions: LiveFleetDrive[] = (
+      response.predictions ?? []
+    ).map((drive) => ({
+      ...drive,
+      feature_maturity:
+        drive.feature_maturity ??
+        drive.feature_confidence_detail?.feature_maturity ??
+        "UNKNOWN",
+    }));
+
+    return {
+      ...response,
+      predictions,
+    };
   },
 
   getPendingActions(): Promise<{ actions: PendingAction[] }> {
     return requestJson("/api/v1/actions/pending");
   },
 
-  approveAction(actionId: string, body: ActionDecisionRequest): Promise<ActionDecisionResponse> {
+  approveAction(
+    actionId: string,
+    body: ActionDecisionRequest
+  ): Promise<ActionDecisionResponse> {
     return requestJson<ActionDecisionResponse>(
       `/api/v1/actions/${encodeURIComponent(actionId)}/approve`,
       {
@@ -136,7 +296,10 @@ export const consoleApi = {
     );
   },
 
-  rejectAction(actionId: string, body: ActionDecisionRequest): Promise<ActionDecisionResponse> {
+  rejectAction(
+    actionId: string,
+    body: ActionDecisionRequest
+  ): Promise<ActionDecisionResponse> {
     return requestJson<ActionDecisionResponse>(
       `/api/v1/actions/${encodeURIComponent(actionId)}/reject`,
       {
@@ -155,33 +318,80 @@ export const consoleApi = {
     );
   },
 
-  getAuditDecisions(): Promise<{ decisions: DecisionAuditRecord[] }> {
+  getAuditDecisions(): Promise<{
+    decisions: DecisionAuditRecord[];
+  }> {
     return requestJson("/api/v1/audit/decisions");
   },
 
-  getAuditExportUrl(format: "csv" | "parquet" = "csv"): string {
+  getAuditExportUrl(
+    format: "csv" | "parquet" = "csv"
+  ): string {
     return `${API_BASE}/api/v1/audit/decisions/export?format=${format}`;
   },
 
-  getFailureRateByModelFamily(horizonDays?: number): Promise<{
-    horizon_days: number;
-    failure_rate_by_model_family: ModelFamilyFailureRate[];
+  /**
+   * Fetch model-family analytics separately from core dashboard data.
+   * Concurrent calls for the same query share one network request.
+   */
+  getFailureRateByModelFamily(
+    horizonDays?: number
+  ): Promise<FailureRateByModelFamilyResponse> {
+    const query =
+      horizonDays !== undefined
+        ? `?horizon_days=${horizonDays}`
+        : "";
+
+    const key =
+      `/api/v1/analytics/failure-rate-by-model-family${query}`;
+
+    if (inFlightFailureRateRequest?.key === key) {
+      return inFlightFailureRateRequest.promise;
+    }
+
+    const promise =
+      requestJson<FailureRateByModelFamilyResponse>(key);
+
+    const entry = { key, promise };
+    inFlightFailureRateRequest = entry;
+
+    // Clear after success or failure so later refreshes can fetch again.
+    void promise.then(
+      () => {
+        if (inFlightFailureRateRequest === entry) {
+          inFlightFailureRateRequest = null;
+        }
+      },
+      () => {
+        if (inFlightFailureRateRequest === entry) {
+          inFlightFailureRateRequest = null;
+        }
+      }
+    );
+
+    return promise;
+  },
+
+  getTrustTrend(): Promise<{
+    trust_trend: TrustTrendPoint[];
   }> {
-    const query = horizonDays !== undefined ? `?horizon_days=${horizonDays}` : "";
-    return requestJson(`/api/v1/analytics/failure-rate-by-model-family${query}`);
+    return requestJson(
+      "/api/v1/reliability/trust-trend"
+    );
   },
 
-  getTrustTrend(): Promise<{ trust_trend: TrustTrendPoint[] }> {
-    return requestJson("/api/v1/reliability/trust-trend");
-  },
-
-  getGuardrailViolations(): Promise<{ violations: GuardrailViolation[] }> {
-    return requestJson("/api/v1/guardrails/violations");
+  getGuardrailViolations(): Promise<{
+    violations: GuardrailViolation[];
+  }> {
+    return requestJson(
+      "/api/v1/guardrails/violations"
+    );
   },
 
   /**
-   * Safe, strictly read-only snapshot across all GET endpoints.
-   * Never calls `POST /api/v1/agent/run-cycle`.
+   * Fast, strictly read-only snapshot of core GET endpoints.
+   * Slow analytics loads separately and cannot block initial dashboard data.
+   * Never calls POST /api/v1/agent/run-cycle.
    */
   async fetchReadOnlySnapshot(): Promise<LiveApiSnapshot> {
     const [
@@ -191,7 +401,6 @@ export const consoleApi = {
       decisionsRes,
       trustRes,
       violationsRes,
-      familyRes,
     ] = await Promise.all([
       consoleApi.getFleetStateOrEmpty(),
       consoleApi.getLatestPredictions(),
@@ -199,19 +408,20 @@ export const consoleApi = {
       consoleApi.getAuditDecisions(),
       consoleApi.getTrustTrend(),
       consoleApi.getGuardrailViolations(),
-      consoleApi.getFailureRateByModelFamily(),
     ]);
 
     return {
       fleetState: fleetRes.fleetState,
       fleetNotReportedReason: fleetRes.notReportedReason,
       predictions: predictionsRes.predictions ?? [],
+      riskCounts: predictionsRes.risk_counts ?? null,
+      predictionTotalCount: predictionsRes.total_count ?? null,
       pendingActions: pendingRes.actions ?? [],
       decisions: decisionsRes.decisions ?? [],
       trustTrend: trustRes.trust_trend ?? [],
       guardrailViolations: violationsRes.violations ?? [],
-      horizonDays: familyRes.horizon_days ?? null,
-      modelFamilyFailureRates: familyRes.failure_rate_by_model_family ?? [],
+      horizonDays: null,
+      modelFamilyFailureRates: [],
     };
   },
 };
